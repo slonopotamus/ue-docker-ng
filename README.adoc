@@ -2,7 +2,7 @@
 :source-highlighter: rouge
 :icons: font
 :toc:
-:version: 2.2.1
+:version: 2.3.0
 ifdef::env-github[]
 :tip-caption: :bulb:
 :note-caption: :information_source:
@@ -11,7 +11,7 @@ ifdef::env-github[]
 :warning-caption: :warning:
 endif::[]
 
-A modern, multi-stage Docker build pipeline for producing Unreal Engine editor images for Linux and Windows.
+A modern, multi-stage Docker build pipeline for producing Unreal Engine editor images for Linux, Windows and Wine.
 
 This project uses https://docs.docker.com/build/bake/[Docker Bake] for composable, cache-efficient builds.
 
@@ -20,11 +20,12 @@ NOTE: ue-docker-ng is inspired by link:https://github.com/adamrehn/ue4-docker[ue
 == Features
 
 * **Multi-stage builds** - keep the final image lean by copying only the installed engine binaries.
-* **Multi-platform** - produces images for both Linux and Windows.
+* **Multi-platform** - produces images for Linux, Windows and Wine (running the Windows engine on Linux via Wine installed from the https://www.winehq.org/archives/download-devel/[WineHQ apt repository], `wine-devel` channel).
 * **Buildx Bake** - targets are defined in link:docker-bake.hcl[docker-bake.hcl], making builds reproducible and easy to customise.
+* **Shared build logic** - `Windows_SDK.json` parsing, changelist injection and `BuildIdOverride` helpers live in link:shared[shared/] and are reused by all platforms.
 * **Configurable source** - switch the Unreal Engine repository and tag via variables.
 * **Compressed OCI images** - output images use zstd compression by default for smaller storage footprint.
-* **Unreal Engine 5.4 and newer** are supported
+* **Unreal Engine 5.4 and newer** are supported (Wine builds require 5.7.0 or newer)
 
 == Setup
 
@@ -32,7 +33,7 @@ NOTE: ue-docker-ng is inspired by link:https://github.com/adamrehn/ue4-docker[ue
 +
 Windows requires https://github.com/containerd/containerd/pull/13743[a change to containerd] that allows adjusting container storage size beyond the default 20GB.
 Build your own containerd, or use https://github.com/slonopotamus/containerd/releases[temporary fork] installable via https://github.com/slonopotamus/stevedore[Stevedore].
-. Configure Docker to use containerd snapshotter (`/etc/docker/daemon.json` on Linux, `C:\ProgramData\Docker\config\daemon.json` on Windows:
+. Configure Docker to use containerd snapshotter (`/etc/docker/daemon.json` on Linux, `C:\ProgramData\Docker\config\daemon.json` on Windows):
 +
 [source,json]
 ----
@@ -68,10 +69,73 @@ Build a Windows image::
 $ GIT_AUTH_TOKEN=<auth token> docker buildx bake --policy disabled=true https://github.com/slonopotamus/ue-docker-ng.git#{version} windows-minimal
 ----
 
+Build a Wine image::
++
+[source,bash,subs="attributes+"]
+----
+$ GIT_AUTH_TOKEN=<auth token> docker buildx bake https://github.com/slonopotamus/ue-docker-ng.git#{version} wine-minimal
+----
++
+The Wine image builds the Windows version of the engine from source under Wine (installed from the link:https://www.winehq.org/archives/download-devel/[WineHQ apt repository], `wine-devel` channel), so it can run the engine on Linux.
+Building the engine from source under Wine is https://github.com/EpicGames/WineResources/blob/main/docs/status.md[experimental] and requires Unreal Engine 5.7.0 or newer.
+
 NOTE: Images are not pushed to a remote registry by default.
 Add `--push` to `docker buildx bake` to push the built images.
 
-=== Variables
+=== Targets
+
+Each platform produces one final image:
+
+* `linux-minimal` - Linux Installed Build of the engine
+* `windows-minimal` - Windows Installed Build of the engine
+* `wine-minimal` - Windows Installed Build of the engine, built under Wine
+
+Every platform is assembled from a chain of intermediate targets, which can also be built individually to warm up the Docker cache (they are cache-only, i.e. not tagged or exported as images):
+
+[cols="1,3"]
+|===
+|Platform |Targets in build order
+
+|Linux
+|`linux-base` -> `linux-source` -> `linux-builder` -> `linux-minimal`
+
+|Windows
+|`windows-base` -> `windows-source-prep` -> `windows-vs` -> `windows-source` -> `windows-builder` -> `windows-minimal`
+
+|Wine
+|`wine-base` -> `wine-source-prep` -> `wine-autosdk` -> `wine-source` -> `wine-builder` -> `wine-minimal`
+|===
+
+The `linux-test` and `windows-test` groups build smoke-test images used to validate the build environment:
+
+----
+$ docker buildx bake linux-test
+----
+
+== Using the images
+
+Each final image contains an Installed Build of the engine, registered so that tooling can find it:
+
+[cols="1,1,2"]
+|===
+|Image |Engine location |Registration
+
+|Linux
+|`/home/ue/UnrealEngine`
+|`/home/ue/.config/Epic/UnrealEngine/Install.ini`
+
+|Windows
+|`C:\UnrealEngine`
+|`HKCU\SOFTWARE\Epic Games\Unreal Engine\Builds` registry key
+
+|Wine
+|`C:\UnrealEngine` (the `ue` user's Wine prefix inside the container)
+|Same registry key, under Wine
+|===
+
+On Linux and Wine the engine is owned by the non-root `ue` user.
+
+== Variables
 
 All variables are defined in link:docker-bake.hcl[docker-bake.hcl] and can be overridden via environment.
 
@@ -112,6 +176,10 @@ $ source-tag=5.8.1-release docker buildx bake linux-minimal
 |`<tag-namespace>/minimal:<source-tag>-windows`
 |Docker tags applied to the final Windows image
 
+|`wine-minimal-tags`
+|`<tag-namespace>/minimal:<source-tag>-wine`
+|Docker tags applied to the final Wine image
+
 |`image-outputs`
 |`[{ type = "image", oci-mediatypes = true, compression = "zstd", unpack = false }]`
 |Output configuration for the final images (type, mediatypes, compression, push, unpack)
@@ -122,7 +190,7 @@ $ source-tag=5.8.1-release docker buildx bake linux-minimal
 
 |`windows-setup-args`
 |`[--exclude=Android --exclude=Mac --exclude=Linux]`
-|Arguments passed to `Setup.bat` on Windows
+|Arguments passed to `Setup.bat` on Windows and Wine builds
 
 |`common-buildgraph-args`
 |`[-set:HostPlatformOnly=true -set:WithClient=true -set:WithDDC=false -set:WithServer=true]`
@@ -136,9 +204,13 @@ $ source-tag=5.8.1-release docker buildx bake linux-minimal
 |(empty)
 |Extra flags appended to the Windows BuildGraph command (on top of `common-buildgraph-args`)
 
+|`wine-buildgraph-args`
+|(empty)
+|Extra flags appended to the Wine BuildGraph command (on top of `common-buildgraph-args`)
+
 |`linux-baseimage`
 |`docker-image://ubuntu:26.04`
-|Base image for Linux builds
+|Base image for Linux and Wine builds
 
 |`windows-baseimage`
 |`docker-image://mcr.microsoft.com/windows/server:ltsc2022`
@@ -146,11 +218,12 @@ $ source-tag=5.8.1-release docker buildx bake linux-minimal
 
 |`linux-platforms`
 |`["linux/amd64"]`
-|Target platforms for Linux builds
+|Target platforms for Linux and Wine builds
 
 |`windows-platforms`
 |`["windows/amd64"]`
 |Target platforms for Windows builds
+
 |===
 
 == Project Structure
@@ -159,10 +232,12 @@ $ source-tag=5.8.1-release docker buildx bake linux-minimal
 ----
 .
 ├── docker-bake.hcl                   # Buildx bake target definitions
-├── shared/
+├── shared/                           # Build logic shared between platforms
 │   ├── BuildConfiguration.xml        # UBT configuration
 │   ├── make-build-id-override.py     # Derives BuildId override from Build.version
-│   └── set-changelist.py             # Changelist injection utility
+│   ├── patch-setup-win.py            # Setup.bat patcher
+│   ├── set-changelist.py             # Changelist injection utility
+│   └── vs.py                         # Windows_SDK.json parser shared by the Windows and Wine VS installers
 ├── linux/
 │   ├── base/                         # OS prerequisites, user setup
 │   │   └── install-prerequisites.sh  # Installation script
@@ -171,16 +246,24 @@ $ source-tag=5.8.1-release docker buildx bake linux-minimal
 │   ├── minimal/                      # Final image
 │   └── test/
 │       └── ipv6/                     # IPv6 connectivity smoke test
-└── windows/
-    ├── base/                         # OS prerequisites, Chocolatey, Python
-    │   └── install-prerequisites.ps1 # Choco/PowerShell installation script
-    ├── source-prep/                  # Source checkout
-    ├── vs/                           # Visual Studio Build Tools
-    │   └── install-vs.py             # VS installation script
-    ├── source/                       # Run Setup.bat to download dependencies
-    │   └── patch-setup-win.py        # Setup script patcher
-    ├── builder/                      # Build UBT, create Installed Build
-    ├── minimal/                      # Final image
-    └── test/
-        └── 20gb/                     # Large-file (20GB) copy smoke test
+├── windows/
+│   ├── base/                         # OS prerequisites, Chocolatey, Python
+│   │   └── install-prerequisites.ps1 # Choco/PowerShell installation script
+│   ├── source-prep/                  # Source checkout
+│   ├── vs/                           # Visual Studio Build Tools
+│   │   └── install-vs.py             # VS installation script
+│   ├── source/                       # Run Setup.bat to download dependencies
+│   ├── builder/                      # Build UBT, create Installed Build
+│   ├── minimal/                      # Final image
+│   └── test/
+│       └── 20gb/                     # Large-file (20GB) copy smoke test
+└── wine/
+    ├── base/                         # Wine (WineHQ apt repo, wine-devel), Wine Mono, MSBuild, .NET Framework reference assemblies
+    │   └── wine-resources/           # WineResources files, vendored (MIT)
+    ├── source-prep/                  # Source checkout into the Wine prefix
+    ├── autosdk/                      # Windows compiler toolchain assembled with msvc-wine
+    │   └── parse-sdk-args.py         # Writes required toolchain components to an env file
+    ├── source/                       # Prepare source tree for building under Wine
+    ├── builder/                      # Run BuildGraph under Wine, create Installed Build
+    └── minimal/                      # Final image
 ----

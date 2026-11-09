@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 FROM base
 
 ENV DEBIAN_FRONTEND=noninteractive

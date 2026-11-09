@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 FROM base
 
 COPY --from=builder --chown=ue:ue /home/ue/UnrealEngine/LocalBuilds/Engine/Linux /home/ue/UnrealEngine

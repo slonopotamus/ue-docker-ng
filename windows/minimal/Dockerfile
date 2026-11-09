@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 FROM vs
 
 COPY --from=builder C:/UnrealEngine/LocalBuilds/Engine/Windows C:/UnrealEngine
