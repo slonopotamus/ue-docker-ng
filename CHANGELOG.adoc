@@ -8,6 +8,7 @@ For a detailed view of what has changed, refer to the {uri-project}/commits/main
 == Unreleased
 
 * Add Wine platform: builds the Windows engine from source under Wine and produces an image that runs it on Linux.
+* Build Unreal Engine 5.8.4 by default
 * Use `commentjson` instead of `json-with-comments` for parsing `Windows_SDK.json`
 
 == 2.2.1 (2026-09-14)
