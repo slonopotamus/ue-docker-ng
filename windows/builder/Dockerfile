@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 FROM source
 
 COPY --from=shared ["BuildConfiguration.xml", "C:/Users/ContainerAdministrator/AppData/Roaming/Unreal Engine/UnrealBuildTool/"]
