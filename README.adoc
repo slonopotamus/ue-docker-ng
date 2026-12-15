@@ -258,8 +258,7 @@ $ source-tag=5.8.4-release docker buildx bake linux-minimal
 │   └── test/
 │       └── 20gb/                     # Large-file (20GB) copy smoke test
 └── wine/
-    ├── base/                         # Wine (WineHQ apt repo, wine-devel), Wine Mono, MSBuild, .NET Framework reference assemblies
-    │   └── wine-resources/           # WineResources files, vendored (MIT)
+    ├── base/                         # Wine (WineHQ apt repo, wine-devel), .NET Framework
     ├── source-prep/                  # Source checkout into the Wine prefix
     ├── autosdk/                      # Windows compiler toolchain assembled with msvc-wine
     │   └── parse-sdk-args.py         # Writes required toolchain components to an env file

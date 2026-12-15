@@ -11,6 +11,7 @@ For a detailed view of what has changed, refer to the {uri-project}/commits/main
 * Build Unreal Engine 5.8.4 by default
 * Use `commentjson` instead of `json-with-comments` for parsing `Windows_SDK.json`
 * Pin Wine to 11.22: 11.23 breaks the Wine build (`BuildUBT.bat` fails with MSB1009)
+* Replace the Mono-based .NET setup with .NET Framework 4.8 installed by `winetricks dotnet48`, and drop the MSBuild wrapper, Mono and .NET Framework 4.6.2 reference assemblies
 
 == 2.2.1 (2026-09-14)
 
