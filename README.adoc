@@ -261,7 +261,7 @@ $ source-tag=5.8.4-release docker buildx bake linux-minimal
     ├── base/                         # Wine (WineHQ apt repo, wine-devel), .NET Framework
     ├── source-prep/                  # Source checkout into the Wine prefix
     ├── autosdk/                      # Windows compiler toolchain assembled with msvc-wine
-    │   └── parse-sdk-args.py         # Writes required toolchain components to an env file
+    │   └── install-autosdk.py        # Derives the required components, downloads them and assembles the AutoSDK structure
     ├── source/                       # Prepare source tree for building under Wine
     ├── builder/                      # Run BuildGraph under Wine, create Installed Build
     └── minimal/                      # Final image

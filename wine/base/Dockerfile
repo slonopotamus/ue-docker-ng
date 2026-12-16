@@ -102,3 +102,5 @@ RUN wine reg add "HKLM\\SOFTWARE\\Microsoft\\VSCommon\\17.0\\SQM" /f /v OptIn /t
 
 # Set the Visual Studio telemetry opt-out value for 32-bit applications
 RUN wine reg add "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\VSCommon\\17.0\\SQM" /f /v OptIn /t REG_DWORD /d 0 && wineserver --wait
+
+ENV WINEDEBUG=fixme-all,err+all

@@ -2,8 +2,8 @@
 from its `Engine/Config/Windows/Windows_SDK.json` file.
 
 Shared between the native Windows image (windows/vs/install-vs.py, which
-installs VS Build Tools) and the Wine image (wine/autosdk/parse-sdk-args.py,
-which assembles the AutoSDK directory structure with msvc-wine's vsdownload.py).
+installs VS Build Tools) and the Wine image (wine/autosdk/install-autosdk.py, which
+assembles the AutoSDK directory structure with msvc-wine's vsdownload.py).
 """
 
 import re
