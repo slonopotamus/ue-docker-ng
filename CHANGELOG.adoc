@@ -10,7 +10,7 @@ For a detailed view of what has changed, refer to the {uri-project}/commits/main
 * Add Wine platform: builds the Windows engine from source under Wine and produces an image that runs it on Linux.
 * Build Unreal Engine 5.8.4 by default
 * Use `commentjson` instead of `json-with-comments` for parsing `Windows_SDK.json`
-* Pin Wine to 11.22: 11.23 breaks the Wine build (`BuildUBT.bat` fails with MSB1009)
+* Pin Wine to 11.21: 11.23 and later break the Wine build (`BuildUBT.bat` fails with MSB1009, https://bugs.winehq.org/show_bug.cgi?id=61012[Wine bug 61012]), and 11.22 crashes a build tool with an access violation because a binary is relocated using an unvalidated PE relocation directory (https://bugs.winehq.org/show_bug.cgi?id=60978[Wine bug 60978]); 11.21 predates both
 * Replace the Mono-based .NET setup with .NET Framework 4.8 installed by `winetricks dotnet48`, and drop the MSBuild wrapper, Mono and .NET Framework 4.6.2 reference assemblies
 * Install the Windows toolchain for Wine in a single build step, driven by `wine/autosdk/install-autosdk.py`, and keep the packages that `msvc-wine` downloads in a BuildKit cache mount so that rebuilds do not download them again
 

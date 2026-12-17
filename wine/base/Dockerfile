@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,t
 	curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor -o /etc/apt/keyrings/winehq-archive.key && \
 	curl -fsSL -o /etc/apt/sources.list.d/winehq-resolute.sources https://dl.winehq.org/wine-builds/ubuntu/dists/resolute/winehq-resolute.sources && \
 	apt-get update && \
-	apt-get install -y wine-devel=11.22~resolute-1 && \
+	apt-get install -y wine-devel=11.21~resolute-1 && \
 	apt-mark hold wine-devel
 
 # The Ubuntu `winetricks` package depends on the Ubuntu `wine` package, which would pull the
