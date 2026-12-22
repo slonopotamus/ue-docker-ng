@@ -1,27 +1,62 @@
 # syntax=docker/dockerfile:1
 
+# Build our wine-devel from WineHQ's source package with the local patches applied.
+#
+# This is a separate stage so that the build tools never land in the base image:
+# the base only mounts the finished .deb files.
+FROM base AS wine-patched
+
+# The Wine version this image ships
+ARG wine_version=12.0~rc3~resolute-1
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
+	apt-get update && apt-get install -y --no-install-recommends \
+		curl gnupg devscripts build-essential fakeroot debhelper \
+		gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 && \
+	mkdir -pm755 /etc/apt/keyrings && \
+	curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor -o /etc/apt/keyrings/winehq-archive.key && \
+	curl -fsSL -o /etc/apt/sources.list.d/winehq-resolute.sources https://dl.winehq.org/wine-builds/ubuntu/dists/resolute/winehq-resolute.sources && \
+	sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/winehq-resolute.sources && \
+	apt-get update && \
+	apt-get build-dep -y wine=${wine_version} && \
+	cd /tmp && apt-get source wine=${wine_version}
+
+# apt-get source extracts a single tree into /tmp; glob it rather than recomputing
+# its name from $wine_version, whose spelling differs from the directory's.
+COPY patches/ /patches/
+RUN cd /tmp/wine-*/ && \
+	for p in /patches/*.patch; do patch -p1 < "$p"; done && \
+	dpkg-buildpackage -us -uc -b -j"$(nproc)"
+
 FROM base
 
 # Disable interactive prompts during package installation
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install Wine from the WineHQ apt repository
-# Note: the archive key is de-armed, since recent apt ignores ASCII-armored keyring files
-RUN rm -f /etc/apt/apt.conf.d/docker-clean; echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
+# Installing the .deb by path lets apt resolve its runtime dependencies from the
+# Ubuntu archive, so wine's own dependencies need no separate list. The wildcard
+# matches the single package built above: the other packages from the same source
+# tree are named wine-devel-dbg_ and wine-devel-amd64_, which the hyphen right
+# after wine-devel keeps out of the pattern.
+#
+# curl is still needed here at runtime, not just to add the archive key: the
+# winetricks step below shells out to it to download the .NET installer, and
+# fails with "Please install wget or aria2c (or, if those aren't available, curl)"
+# if it is missing.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
-	apt-get update && apt-get install -y curl gnupg && \
-	mkdir -pm755 /etc/apt/keyrings && \
-	curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor -o /etc/apt/keyrings/winehq-archive.key && \
-	curl -fsSL -o /etc/apt/sources.list.d/winehq-resolute.sources https://dl.winehq.org/wine-builds/ubuntu/dists/resolute/winehq-resolute.sources && \
+	--mount=from=wine-patched,source=/tmp,target=/wine-debs,ro \
 	apt-get update && \
-	apt-get install -y wine-devel=11.21~resolute-1 && \
+	apt-get install -y curl && \
+	apt-get install -y /wine-debs/wine-devel_*.deb && \
 	apt-mark hold wine-devel
 
-# The Ubuntu `winetricks` package depends on the Ubuntu `wine` package, which would pull the
-# Ubuntu Wine alongside the pinned WineHQ one, so fetch the upstream script directly instead
+# Fetch the upstream winetricks script directly: the Ubuntu `winetricks` package
+# depends on the Ubuntu `wine` package, which we do not want pulled in.
 ADD --chmod=0755 'https://raw.githubusercontent.com/Winetricks/winetricks/20260125/src/winetricks' /usr/local/bin/winetricks
 
-# The 11.x packages install everything under /opt/wine-devel, so expose the
+# The WineHQ packages install everything under /opt/wine-devel, so expose the
 # binaries on the PATH (`wine` is the 64-bit launcher)
 ENV PATH=/opt/wine-devel/bin:$PATH
 

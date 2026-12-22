@@ -1,0 +1,208 @@
+# Implement RegDeleteKeyTransactedA/W, which Wine exports but leaves as stubs.
+#
+# The Sony PS5 SDK installers delete their Uninstall keys through the transacted
+# registry API. Observed in the SDK probe: RazorInstallerForPS5 fails with
+#
+#   There was an error trying to delete the HKLM registry key
+#   "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SIE Razor for Prospero".
+#   The given error was: Invalid handle.
+#
+# Wine has no transaction support -- NtCreateTransaction is itself a stub -- so
+# the handle cannot be honoured. This mirrors regcreatekeytransacted.patch for
+# the create half: ignore the transaction, act immediately.
+#
+# The delete goes through RegDeleteKeyExW rather than NtOpenKey/NtDeleteKey
+# directly, because hkey may be a pseudo root such as HKEY_LOCAL_MACHINE.
+# NtOpenKey takes a *real* handle in OBJECT_ATTRIBUTES.RootDirectory and passes
+# it to wine_server_obj_handle(), so a pseudo root comes back as
+# ERROR_INVALID_HANDLE. Every other Win32 registry entry point resolves the
+# pseudo roots first (get_special_root_hkey in kernelbase). Measured against a
+# build with the NtOpenKey form:
+#
+#   RegDeleteKeyTransactedW(HKEY_LOCAL_MACHINE, ...) -> 6, key left in place
+#   RegDeleteKeyTransactedW(<real handle>, ...)     -> 0, key deleted
+#   RegDeleteKeyExW(HKEY_LOCAL_MACHINE, ...)        -> 0, key deleted   (control)
+#
+# The unit test below covers the pseudo root as well; the earlier version of
+# this patch only used a real handle, which is why it passed while the real
+# callers failed.
+#
+# No tests run in this build: debian/rules configures with --disable-tests and
+# overrides dh_auto_test, so the test changes here are for upstream only.
+
+diff --git a/dlls/advapi32/advapi32.spec b/dlls/advapi32/advapi32.spec
+index 2496f4425ae..abab2481a5b 100644
+--- a/dlls/advapi32/advapi32.spec
++++ b/dlls/advapi32/advapi32.spec
+@@ -627,8 +627,8 @@
+ @ stdcall RegDeleteKeyA(long str)
+ @ stdcall -import RegDeleteKeyExA(long str long long)
+ @ stdcall -import RegDeleteKeyExW(long wstr long long)
+-# @ stub RegDeleteKeyTransactedA
+-# @ stub RegDeleteKeyTransactedW
++@ stdcall RegDeleteKeyTransactedA(long str long long long ptr)
++@ stdcall RegDeleteKeyTransactedW(long wstr long long long ptr)
+ @ stdcall -import RegDeleteKeyValueA(long str str)
+ @ stdcall -import RegDeleteKeyValueW(long wstr wstr)
+ @ stdcall RegDeleteKeyW(long wstr)
+diff --git a/dlls/advapi32/registry.c b/dlls/advapi32/registry.c
+index a9590626fe8..a2457998766 100644
+--- a/dlls/advapi32/registry.c
++++ b/dlls/advapi32/registry.c
+@@ -118,6 +118,50 @@ LSTATUS WINAPI RegCreateKeyTransactedA( HKEY hkey, LPCSTR name, DWORD reserved,
+ }
+ 
+ 
++/******************************************************************************
++ * RegDeleteKeyTransactedW   [ADVAPI32.@]
++ */
++LSTATUS WINAPI RegDeleteKeyTransactedW( HKEY hkey, LPCWSTR name, REGSAM sam_desired, DWORD reserved,
++                                        HANDLE transaction, PVOID extended_parameter )
++{
++    FIXME( "(%p,%s,%lx,%ld,%p,%p): semi-stub\n", hkey, debugstr_w(name), sam_desired, reserved,
++           transaction, extended_parameter );
++
++    if (!name) return ERROR_INVALID_PARAMETER;
++    if (reserved) return ERROR_INVALID_PARAMETER;
++    if (!transaction) return ERROR_INVALID_HANDLE;
++
++    /* FIXME: Wine has no transaction support, so the transaction handle is ignored and the key is
++     * deleted immediately instead of being marked for deletion in the transaction.
++     *
++     * RegDeleteKeyExW rather than NtOpenKey/NtDeleteKey directly: hkey may be a pseudo root such
++     * as HKEY_LOCAL_MACHINE, and NtOpenKey takes a real handle in OBJECT_ATTRIBUTES.RootDirectory,
++     * not a pseudo root. RegDeleteKeyExW resolves the pseudo root first. */
++    return RegDeleteKeyExW( hkey, name, sam_desired, reserved );
++}
++
++
++/******************************************************************************
++ * RegDeleteKeyTransactedA   [ADVAPI32.@]
++ *
++ * See RegDeleteKeyTransactedW.
++ */
++LSTATUS WINAPI RegDeleteKeyTransactedA( HKEY hkey, LPCSTR name, REGSAM sam_desired, DWORD reserved,
++                                        HANDLE transaction, PVOID extended_parameter )
++{
++    UNICODE_STRING nameW;
++    LSTATUS ret;
++
++    if (!name) return ERROR_INVALID_PARAMETER;
++
++    RtlCreateUnicodeStringFromAsciiz( &nameW, name );
++    ret = RegDeleteKeyTransactedW( hkey, nameW.Buffer, sam_desired, reserved, transaction,
++                                   extended_parameter );
++    RtlFreeUnicodeString( &nameW );
++    return ret;
++}
++
++
+ /******************************************************************************
+  * RegOpenKeyW   [ADVAPI32.@]
+  *
+diff --git a/dlls/advapi32/tests/registry.c b/dlls/advapi32/tests/registry.c
+index cc9c0bff2c6..4eff9cd5d5b 100644
+--- a/dlls/advapi32/tests/registry.c
++++ b/dlls/advapi32/tests/registry.c
+@@ -48,6 +48,8 @@ static DWORD (WINAPI *pRegGetValueW)(HKEY,LPCWSTR,LPCWSTR,DWORD,LPDWORD,PVOID,LP
+ static LONG (WINAPI *pRegCopyTreeA)(HKEY,const char *,HKEY);
+ static LONG (WINAPI *pRegDeleteTreeA)(HKEY,const char *);
+ static DWORD (WINAPI *pRegDeleteKeyExA)(HKEY,LPCSTR,REGSAM,DWORD);
++static LONG (WINAPI *pRegDeleteKeyTransactedW)(HKEY,LPCWSTR,REGSAM,DWORD,HANDLE,PVOID);
++static LONG (WINAPI *pRegDeleteKeyTransactedA)(HKEY,LPCSTR,REGSAM,DWORD,HANDLE,PVOID);
+ static BOOL (WINAPI *pIsWow64Process)(HANDLE,PBOOL);
+ static NTSTATUS (WINAPI * pNtDeleteKey)(HANDLE);
+ static NTSTATUS (WINAPI * pNtUnloadKey)(POBJECT_ATTRIBUTES);
+@@ -97,6 +99,8 @@ static void InitFunctionPtrs(void)
+     ADVAPI32_GET_PROC(RegCopyTreeA);
+     ADVAPI32_GET_PROC(RegDeleteTreeA);
+     ADVAPI32_GET_PROC(RegDeleteKeyExA);
++    ADVAPI32_GET_PROC(RegDeleteKeyTransactedA);
++    ADVAPI32_GET_PROC(RegDeleteKeyTransactedW);
+     ADVAPI32_GET_PROC(RegDeleteKeyValueA);
+     ADVAPI32_GET_PROC(RegSetKeyValueW);
+     ADVAPI32_GET_PROC(RegLoadMUIStringA);
+@@ -1512,6 +1516,75 @@ static void test_reg_delete_key(void)
+     RegCloseKey(key);
+ }
+ 
++static void test_reg_delete_key_transacted(void)
++{
++    HKEY key, subkey;
++    LONG ret;
++
++    if (!pRegDeleteKeyTransactedA || !pRegDeleteKeyTransactedW)
++    {
++        win_skip("RegDeleteKeyTransacted is not available.\n");
++        return;
++    }
++
++    ret = pRegDeleteKeyTransactedA(hkey_main, NULL, 0, 0, (HANDLE)1, NULL);
++    ok(ret == ERROR_INVALID_PARAMETER, "got %ld\n", ret);
++
++    ret = pRegDeleteKeyTransactedW(hkey_main, NULL, 0, 0, (HANDLE)1, NULL);
++    ok(ret == ERROR_INVALID_PARAMETER, "got %ld\n", ret);
++
++    ret = pRegDeleteKeyTransactedA(hkey_main, "deleteme", 0, 0, NULL, NULL);
++    ok(ret == ERROR_INVALID_HANDLE, "got %ld\n", ret);
++
++    /* Reserved must be zero */
++    ret = pRegDeleteKeyTransactedA(hkey_main, "deleteme", 0, 1, (HANDLE)1, NULL);
++    ok(ret == ERROR_INVALID_PARAMETER, "got %ld\n", ret);
++
++    ret = RegCreateKeyExA(hkey_main, "deleteme", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL);
++    ok(ret == ERROR_SUCCESS, "Could not create key, got %ld\n", ret);
++
++    ret = RegSetValueExA(key, "value", 0, REG_SZ, (const BYTE *)"test", 5);
++    ok(ret == ERROR_SUCCESS, "Could not set value, got %ld\n", ret);
++
++    ret = pRegDeleteKeyTransactedA(hkey_main, "deleteme", 0, 0, (HANDLE)1, NULL);
++    ok(ret == ERROR_SUCCESS, "RegDeleteKeyTransactedA failed, got %ld\n", ret);
++    RegCloseKey(key);
++
++    ret = RegOpenKeyA(hkey_main, "deleteme", &subkey);
++    ok(ret == ERROR_FILE_NOT_FOUND, "Key was not deleted, got %ld\n", ret);
++    RegCloseKey(subkey);
++
++    /* A key with subkeys can not be deleted */
++    ret = RegCreateKeyA(hkey_main, "deleteme", &key);
++    ok(ret == ERROR_SUCCESS, "Could not create key, got %ld\n", ret);
++
++    ret = RegCreateKeyA(key, "subkey", &subkey);
++    ok(ret == ERROR_SUCCESS, "Could not create subkey, got %ld\n", ret);
++    RegCloseKey(subkey);
++
++    ret = pRegDeleteKeyTransactedW(hkey_main, L"deleteme", 0, 0, (HANDLE)1, NULL);
++    ok(ret == ERROR_ACCESS_DENIED, "got %ld\n", ret);
++    RegCloseKey(key);
++
++    /* Deleting a nonexistent key */
++    ret = pRegDeleteKeyTransactedW(hkey_main, L"nonexistent", 0, 0, (HANDLE)1, NULL);
++    ok(ret == ERROR_FILE_NOT_FOUND, "got %ld\n", ret);
++
++    /* hkey_main above is a real handle. A pseudo root has to be resolved to one first: passing
++     * HKEY_CURRENT_USER straight through as OBJECT_ATTRIBUTES.RootDirectory fails with
++     * ERROR_INVALID_HANDLE, because NtOpenKey only accepts real handles there. */
++    ret = RegCreateKeyA(HKEY_CURRENT_USER, "Software\\deleteme", &key);
++    ok(ret == ERROR_SUCCESS, "Could not create key, got %ld\n", ret);
++    RegCloseKey(key);
++
++    ret = pRegDeleteKeyTransactedA(HKEY_CURRENT_USER, "Software\\deleteme", 0, 0, (HANDLE)1, NULL);
++    ok(ret == ERROR_SUCCESS, "RegDeleteKeyTransactedA on a pseudo root failed, got %ld\n", ret);
++
++    ret = RegOpenKeyA(HKEY_CURRENT_USER, "Software\\deleteme", &subkey);
++    ok(ret == ERROR_FILE_NOT_FOUND, "Key was not deleted, got %ld\n", ret);
++    RegCloseKey(subkey);
++}
++
+ static BOOL set_privileges(LPCSTR privilege, BOOL set)
+ {
+     TOKEN_PRIVILEGES tp;
+@@ -5171,6 +5244,7 @@ START_TEST(registry)
+     test_reg_create_key();
+     test_reg_close_key();
+     test_reg_delete_key();
++    test_reg_delete_key_transacted();
+     test_reg_query_value();
+     test_reg_query_info();
+     test_string_termination();

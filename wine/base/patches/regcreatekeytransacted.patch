@@ -1,0 +1,64 @@
+# Implement RegCreateKeyTransactedA/W, which Wine exports but leaves as stubs.
+#
+# The Sony PS5 SDK installers write their Uninstall keys through the transacted
+# registry API. Wine declares these `@ stdcall` in advapi32.spec, so the import
+# resolves, but the body is:
+#
+#     FIXME(...): stub;
+#     return ERROR_CALL_NOT_IMPLEMENTED;
+#
+# so every call returns 127 and the component installer fails. Observed in the
+# SDK probe: RegCreateKeyTransactedW against
+# HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\
+# SIE Debugger for PlayStation, immediately followed by exit 1.
+#
+# Wine has no transaction support -- NtCreateTransaction is itself a stub -- so
+# the handle cannot be honoured. This mirrors what regdeletekeytransacted.patch
+# does for the delete half: ignore the transaction, act immediately.
+#
+# No tests: debian/rules configures with --disable-tests and overrides
+# dh_auto_test, so test code would never be compiled or run by this build.
+#
+# Verified to apply cleanly, in either order, against regdeletekeytransacted.patch
+# on the 12.0~rc3 source.
+
+--- a/dlls/advapi32/registry.c
++++ b/dlls/advapi32/registry.c
+@@ -99,9 +99,16 @@
+                                         DWORD options, REGSAM access, SECURITY_ATTRIBUTES *sa,
+                                         PHKEY retkey, LPDWORD dispos, HANDLE transaction, PVOID reserved2 )
+ {
+-    FIXME( "(%p,%s,%lu,%s,%lu,%lu,%p,%p,%p,%p,%p): stub\n", hkey, debugstr_w(name), reserved,
++    FIXME( "(%p,%s,%lu,%s,%lu,%lu,%p,%p,%p,%p,%p): semi-stub\n", hkey, debugstr_w(name), reserved,
+            debugstr_w(class), options, access, sa, retkey, dispos, transaction, reserved2 );
+-    return ERROR_CALL_NOT_IMPLEMENTED;
++
++    if (!name) return ERROR_INVALID_PARAMETER;
++    if (reserved) return ERROR_INVALID_PARAMETER;
++    if (!transaction) return ERROR_INVALID_HANDLE;
++
++    /* FIXME: Wine has no transaction support, so the transaction handle is ignored and the key is
++     * created immediately instead of being created inside the transaction. */
++    return RegCreateKeyExW( hkey, name, reserved, class, options, access, sa, retkey, dispos );
+ }
+ 
+ 
+@@ -112,9 +119,16 @@
+                                         DWORD options, REGSAM access, SECURITY_ATTRIBUTES *sa,
+                                         PHKEY retkey, LPDWORD dispos, HANDLE transaction, PVOID reserved2 )
+ {
+-    FIXME( "(%p,%s,%lu,%s,%lu,%lu,%p,%p,%p,%p,%p): stub\n", hkey, debugstr_a(name), reserved,
++    FIXME( "(%p,%s,%lu,%s,%lu,%lu,%p,%p,%p,%p,%p): semi-stub\n", hkey, debugstr_a(name), reserved,
+            debugstr_a(class), options, access, sa, retkey, dispos, transaction, reserved2 );
+-    return ERROR_CALL_NOT_IMPLEMENTED;
++
++    if (!name) return ERROR_INVALID_PARAMETER;
++    if (reserved) return ERROR_INVALID_PARAMETER;
++    if (!transaction) return ERROR_INVALID_HANDLE;
++
++    /* FIXME: Wine has no transaction support, so the transaction handle is ignored and the key is
++     * created immediately instead of being created inside the transaction. */
++    return RegCreateKeyExA( hkey, name, reserved, class, options, access, sa, retkey, dispos );
+ }
+ 
+ 
