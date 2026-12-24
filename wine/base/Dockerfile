@@ -11,10 +11,23 @@ ARG wine_version=12.0~rc3~resolute-1
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Wine's C++ modules need a PE C++ compiler, and nothing else in this build
+# supplies one: gcc-mingw-w64 is C-only, and WineHQ's wine source package -- the
+# one apt-get source below pulls -- declares no mingw or g++ build dependency at
+# all, so `apt-get build-dep` does not supply one either. Without it, configure
+# leaves CXX_PE_ARCHS at its `none` default and silently skips dlls/icu and
+# dlls/dmsynth, the only two modules gated on it.
+#
+# That is not merely two missing modules: icuuc.dll and icuin.dll are spec-only
+# DLLs whose entire content is forwards to icu.dll, so with icu.dll unbuilt none
+# of them resolve. Unreal's Setup.bat exits 3 on an unresolved
+# u_charsToUChars. Debian sid declares g++-mingw-w64-i686/-x86-64 for this wine
+# version; Ubuntu's own wine is 10.0~repack, which predates dlls/icu entirely.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
 	apt-get update && apt-get install -y --no-install-recommends \
 		curl gnupg devscripts build-essential fakeroot debhelper \
-		gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 && \
+		gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 \
+		g++-mingw-w64-i686 g++-mingw-w64-x86-64 && \
 	mkdir -pm755 /etc/apt/keyrings && \
 	curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor -o /etc/apt/keyrings/winehq-archive.key && \
 	curl -fsSL -o /etc/apt/sources.list.d/winehq-resolute.sources https://dl.winehq.org/wine-builds/ubuntu/dists/resolute/winehq-resolute.sources && \

@@ -13,6 +13,7 @@ For a detailed view of what has changed, refer to the {uri-project}/commits/main
 * Pin Wine to 11.21: 11.23 and later break the Wine build (`BuildUBT.bat` fails with MSB1009, https://bugs.winehq.org/show_bug.cgi?id=61012[Wine bug 61012]), and 11.22 crashes a build tool with an access violation because a binary is relocated using an unvalidated PE relocation directory (https://bugs.winehq.org/show_bug.cgi?id=60978[Wine bug 60978]); 11.21 predates both
 * Replace the Mono-based .NET setup with .NET Framework 4.8 installed by `winetricks dotnet48`, and drop the MSBuild wrapper, Mono and .NET Framework 4.6.2 reference assemblies
 * Install the Windows toolchain for Wine in a single build step, driven by `wine/autosdk/install-autosdk.py`, and keep the packages that `msvc-wine` downloads in a BuildKit cache mount so that rebuilds do not download them again
+* Install `g++-mingw-w64-i686` and `g++-mingw-w64-x86-64` alongside the C cross-compilers. WineHQ's wine source package declares no mingw or g++ build dependency at all, so `configure` left `CXX_PE_ARCHS` at its `none` default and silently skipped `dlls/icu` and `dlls/dmsynth`. `icuuc.dll` and `icuin.dll` are spec-only DLLs consisting entirely of forwards to `icu.dll`, so none of them resolved, and Unreal's `Setup.bat` exited 3 on an unresolved `u_charsToUChars`. Debian sid declares the same two packages for Wine 12.0.
 
 == 2.2.1 (2026-09-14)
 
