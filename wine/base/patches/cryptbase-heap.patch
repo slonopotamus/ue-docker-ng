@@ -1,0 +1,34 @@
+# cryptbase: Allocate the random buffer from the process heap.
+#
+# Upstream commit f47ba3e7c47 (2026-12-21, after the 12.0~rc3 pin).
+#
+# rc3's fill_random_buffer() calls malloc() while holding random_cs. Allocators
+# that redirect the CRT malloc (mimalloc, used by UBA worker threads) call
+# RtlGenRandom while initializing, which re-enters SystemFunction036 on a
+# 128 KiB worker stack: the stack overflows, the thread dies holding
+# random_cs, and every other thread spins forever in RtlpWaitForCriticalSection
+# -- the wine-builder BuildGraph wedged twice at ~2450 s / module ~1050.
+# Allocating from the process heap breaks the reentrancy.
+#
+diff --git a/dlls/cryptbase/cryptbase_main.c b/dlls/cryptbase/cryptbase_main.c
+index e9f663950c6..37da5471bbc 100644
+--- a/dlls/cryptbase/cryptbase_main.c
++++ b/dlls/cryptbase/cryptbase_main.c
+@@ -45,7 +45,7 @@ static BOOL fill_random_buffer(void)
+     ULONG len = sizeof(SYSTEM_INTERRUPT_INFORMATION) * NtCurrentTeb()->Peb->NumberOfProcessors;
+     NTSTATUS status;
+ 
+-    if (!random_buf && !(random_buf = malloc( len )))
++    if (!random_buf && !(random_buf = RtlAllocateHeap( GetProcessHeap(), 0, len )))
+     {
+         ERR( "failed to allocate %lu bytes for random buffer\n", len );
+         return FALSE;
+@@ -67,7 +67,7 @@ static void free_random_buffer(void)
+         return;
+ 
+     SecureZeroMemory( random_buf, random_len );
+-    free( random_buf );
++    RtlFreeHeap( GetProcessHeap(), 0, random_buf );
+ }
+ 
+ /******************************************************************************

@@ -7,6 +7,7 @@ For a detailed view of what has changed, refer to the {uri-project}/commits/main
 
 == Unreleased
 
+* Build wine-devel with a local patch that allocates cryptbase's random buffer from the process heap instead of `malloc` (upstream https://gitlab.winehq.org/wine/wine/-/commit/f47ba3e7c474e0e4cab5512ef4af5e31ab9832db[f47ba3e7c47], after the 12.0~rc3 pin). `SystemFunction036` calls `malloc` while holding `random_cs`; allocators that redirect the CRT malloc, such as mimalloc used by UBA worker threads, call `RtlGenRandom` during initialization and re-enter it on a 128 KiB worker stack. The stack overflows, the thread dies holding `random_cs`, and every other thread waits forever, wedging the BuildGraph compile at module ~1050 of 9248.
 * Add Wine platform: builds the Windows engine from source under Wine and produces an image that runs it on Linux.
 * Build Unreal Engine 5.8.4 by default
 * Use `commentjson` instead of `json-with-comments` for parsing `Windows_SDK.json`
