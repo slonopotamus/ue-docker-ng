@@ -127,6 +127,9 @@ USER ue
 RUN mkdir -p "$WINEPREFIX"
 RUN wineboot && wineserver --wait
 
+# Report Windows 11 to applications
+RUN winecfg /v win11 && wineserver --wait
+
 # Enable Git Large File Storage (LFS) support
 RUN git lfs install
 
