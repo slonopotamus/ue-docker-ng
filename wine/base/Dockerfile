@@ -105,12 +105,12 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,t
 	locale-gen && \
 	update-locale LANG="${LANG}"
 
-# Create the non-root `ue` user with no password and allow it to run commands using sudo
-# (same user as in linux/base/Dockerfile; uid/gid 1000 is already taken by the `ubuntu`
-# user that ships with the official Ubuntu base image, so use 1001)
+# Create the non-root `ue` user with no password and allow it to run commands using sudo.
 RUN useradd --create-home --home /home/ue --shell /bin/bash --uid 1001 ue && \
   passwd -d ue && \
-  usermod -a -G audio,video,sudo ue
+  usermod -a -G audio,video,sudo ue && \
+  echo 'ue ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ue && \
+  chmod 0440 /etc/sudoers.d/ue
 
 # Add the Microsoft root certificate trust lists for code signing and timestamping used by .NET
 # for NuGet signing and validation
