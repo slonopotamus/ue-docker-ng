@@ -1,0 +1,47 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  linux-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Docker
+        uses: docker/setup-docker-action@v5
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Run tests
+        run: docker buildx bake linux-test
+  windows-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Docker
+        # BuildKit can execute RUN steps on Windows only with the containerd
+        # image store: with graphdriver storage the executor is a stub
+        # ("buildkit executor not implemented for windows"). The static
+        # distribution ships no standalone containerd, so it runs embedded
+        # in dockerd.
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "features": {
+                "containerd-snapshotter": true,
+                "embedded-containerd": true
+              }
+            }
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker
+      - name: Run tests
+        # Non-blocking canary: the containerd image store caps the Windows
+        # container rootfs at a fixed, unconfigurable 20 GB
+        # (https://github.com/moby/moby/issues/53030), which the 20GB test
+        # deliberately exceeds. The step is expected to fail until
+        # https://github.com/containerd/containerd/pull/13743 ships; drop
+        # continue-on-error then.
+        continue-on-error: true
+        run: docker buildx bake windows-test
