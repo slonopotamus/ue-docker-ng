@@ -127,9 +127,6 @@ USER ue
 RUN mkdir -p "$WINEPREFIX"
 RUN wineboot && wineserver --wait
 
-# Report Windows 11 to applications
-RUN winecfg /v win11 && wineserver --wait
-
 # Enable Git Large File Storage (LFS) support
 RUN git lfs install
 
@@ -138,6 +135,12 @@ RUN git lfs install
 RUN --mount=type=cache,sharing=locked,target=/home/ue/.cache/winetricks,uid=1001,gid=1001 \
 	winetricks --force -q dotnet48 && \
 	wineserver --wait
+
+# Report Windows 11 to applications. This must come *after* winetricks: the
+# dotnet48 install switches the emulated version to winxp64, then win10, then
+# win7, and leaves it at win7 -- which makes every later step see Windows 7
+# (6.1), so MSI launch conditions gating on VersionNT64 >= 603 fail with 1603.
+RUN winecfg /v win11 && wineserver --wait
 
 # Prevent Wine from attempting to display a dialog box in the event of a crash
 # (Without this, execution may hang when running with Xvfb in a headless environment)
